@@ -5,13 +5,13 @@
 
 | | |
 | --- | --- |
-| **Problem** | RAG over facts that change returns the right sentence from the wrong point in time. |
-| **Result** | Recovered **19/19** exact source sets vs **11/19** for a lexical + recency baseline (synthetic facts). |
+| **Problem** | RAG over facts that change returns a matching sentence from the wrong point in time. |
+| **Result** | Recovered 19/19 exact source sets vs 11/19 for a lexical + recency baseline (synthetic facts). |
 | **Try it** | `pip install -e .` then `python -m temporal_rag evaluate --output artifacts/fixture-evaluation.json` |
 <!-- /at-a-glance -->
 
 
-Who owned Atlas on February 15? The answer can change when the question is asked with a later knowledge cutoff:
+A query for who owned Atlas on February 15 can return a different answer when it uses a later knowledge cutoff:
 
 ```python
 from temporal_rag import TemporalRetriever
@@ -26,11 +26,11 @@ print(earlier["value"], earlier["citations"])     # Ben ['a2']
 print(corrected["value"], corrected["citations"]) # Cora ['a3']
 ```
 
-The correction does not rewrite the older knowledge snapshot. This retriever separates when a fact applies, when it was recorded, and which committed corpus revision a reader sees. Conflicting active facts at the latest valid boundary produce an abstention with provenance.
+The correction does not rewrite the older knowledge snapshot. This retriever separates when a fact applies, when it was recorded, and which committed corpus revision a reader sees. When active facts conflict at the latest valid boundary, it abstains and returns their provenance.
 
 ## Query the event log
 
-Python 3.11+ and SQLite 3.35+ support the persistent path. Use a fresh database for the import example:
+The persistent path needs Python 3.11+ and SQLite 3.35+. Start from a fresh database for the import example:
 
 ```bash
 python -m pip install -e .
@@ -38,7 +38,7 @@ python -m temporal_rag store-import --database artifacts/memory.sqlite --events 
 python -m temporal_rag store-query --database artifacts/memory.sqlite --entity atlas --attribute owner --as-of 2025-02-15T00:00:00Z --known-at 2025-04-15T00:00:00Z --version 1
 ```
 
-Appends are immutable and compare the caller's expected commit version under the writer transaction. A stale version fails before insertion. A read snapshot can stay pinned while another connection commits a correction. Existing event IDs cannot be overwritten or deleted through the store.
+Appended events are immutable. Each append checks the caller's expected commit version inside the writer transaction, and a stale version fails before anything is inserted. A read snapshot can stay pinned while another connection commits a correction. Existing event IDs cannot be overwritten or deleted through the store.
 
 ```mermaid
 flowchart LR
@@ -51,11 +51,11 @@ flowchart LR
   C --> A[Cited value or conflict abstention]
 ```
 
-## What the measurements establish
+## Measurements
 
 The small fixture contains 13 events and 19 independently labeled cases. Timestamp-aware retrieval recovered the exact source set in 19/19 cases; a lexical-plus-recency baseline recovered 11/19. Those are structured synthetic facts scored with a deterministic answerer.
 
-The larger storage experiment compared 128 indexed queries over 11,497 events with an independent Python scan and found zero source-ID mismatches. [The report](reports/storage-benchmark.json) includes actual query plans, VM-step estimates, append work and local timings. It avoids scanning unrelated fact keys; it still processes the eligible history for the requested key.
+The larger storage experiment compared 128 indexed queries over 11,497 events with an independent Python scan and found zero source-ID mismatches. [The report](reports/storage-benchmark.json) includes the query plans SQLite chose, VM-step estimates, append work and local timings. The indexed query avoids scanning unrelated fact keys, but it still processes the eligible history for the requested key.
 
 ```bash
 python -m temporal_rag evaluate --output artifacts/fixture-evaluation.json
@@ -66,9 +66,9 @@ The optional `hf-evaluate` command accepts an existing local safetensors checkpo
 
 ## Time and trust boundaries
 
-Both time cutoffs are inclusive, timezone aware UTC microseconds. A correction must target the same entity, attribute and effective boundary at a strictly later recording time. Divergent visible corrections remain conflicting evidence rather than being settled by recording recency.
+Both time cutoffs are inclusive, timezone aware UTC microseconds. A correction must target the same entity, attribute and effective boundary at a strictly later recording time. When visible corrections diverge, they remain conflicting evidence, and a later recording time does not settle the conflict.
 
-Structured metadata is application-owned. Retrieved document text cannot change these rules or grant capabilities. Citation checks establish support in the supplied context, not external truth or the completeness of that context. Availability timestamps are supplied provenance. Long-held WAL readers can retain pages; the store has no retention service, source authentication or tenant ACL layer.
+The application owns the structured metadata. Retrieved document text cannot change these rules or grant capabilities. Citation checks confirm that the supplied context supports the answer. They do not check external truth or whether that context is complete. Availability timestamps are provenance that the application supplies. Long-held WAL readers can retain pages; the store has no retention service, source authentication or tenant ACL layer.
 
 ## Files worth reading
 
